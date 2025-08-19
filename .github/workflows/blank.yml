@@ -1,0 +1,73 @@
+name: AxolotlVM Setup
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v3
+
+      # ---------- Update System ----------
+      - name: Update System
+        run: |
+          sudo apt-get update -y
+          sudo apt-get upgrade -y
+
+      # ---------- Install Required Tools ----------
+      - name: Install Tools
+        run: |
+          sudo apt-get install -y curl wget jq dropbear
+
+      # ---------- Root Password ----------
+      - name: Set Root Password
+        run: echo "root:root" | sudo chpasswd
+
+      # ---------- Start Dropbear SSH ----------
+      - name: Start Dropbear on Port 22
+        run: |
+          echo "Starting Dropbear SSH..."
+          sudo dropbear -p 22
+
+      # ---------- Playit Tunnel Setup ----------
+      - name: Setup Playit Agent
+        run: |
+          wget https://github.com/playit-cloud/playit-agent/releases/download/v0.15.26/playit-linux-amd64 -O playit
+          chmod +x playit
+          echo "Starting Playit tunnel for IPv4 (port 22)..."
+          ./playit 2>&1 | tee playit.log &
+
+      # ---------- SSHx Fallback ----------
+      - name: Setup SSHx Fallback
+        run: |
+          echo "Starting SSHx fallback in case Playit fails..."
+          curl -sSf https://sshx.io/get | sh 2>&1 | tee sshx.log &
+
+      # ---------- Update DuckDNS ----------
+      - name: Update DuckDNS
+        run: |
+          echo "Updating DuckDNS record..."
+          DUCK_DOMAIN="your-subdomain"   # change this
+          DUCK_TOKEN="your-token"        # change this
+          IPV4=$(curl -s -4 ifconfig.co || echo "")
+          IPV6=$(curl -s -6 ifconfig.co || echo "")
+          curl -k "https://www.duckdns.org/update?domains=$DUCK_DOMAIN&token=$DUCK_TOKEN&ip=$IPV4&ipv6=$IPV6"
+
+      # ---------- Show Local + External IPs ----------
+      - name: Show IP Info
+        run: |
+          echo "Fetching IPv4 + IPv6..."
+          echo "IPv4: $(curl -4 -s ifconfig.co || echo 'No IPv4')"
+          echo "IPv6: $(curl -6 -s ifconfig.co || echo 'No IPv6')"
+
+      # ---------- Keep Workflow Alive ----------
+      - name: Keep Workflow Alive
+        run: |
+          echo "==== LIVE TUNNEL LOGS ===="
+          while true; do
+            sleep 30
+            echo "[KeepAlive] Workflow running..."
+          done &
+          tail -f playit.log sshx.log
